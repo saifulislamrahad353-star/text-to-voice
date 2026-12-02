@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>বাংলা কণ্ঠ</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:"Hind Siliguri","Noto Sans Bengali","Nirmala UI",sans-serif;background:linear-gradient(160deg,#eef7f4,#f6f1fb) fixed;color:#1f2a37;margin:0;padding:16px;line-height:1.65}
+main{max-width:760px;margin:auto}
+header{background:linear-gradient(120deg,#0f766e,#5b3f99);color:#fff;border-radius:20px;padding:26px 20px;text-align:center;margin-bottom:16px}
+header h1{margin:0;font-size:2.1rem}header p{margin:4px 0 0;opacity:.9}
+section{background:#fff;border-radius:16px;padding:18px;margin-bottom:14px;box-shadow:0 6px 22px rgba(40,50,90,.09)}
+label{display:block;font-weight:600;margin:10px 0 5px}
+input,select,textarea,button{font:inherit;width:100%;padding:11px 12px;border:1.5px solid #d5dbe6;border-radius:11px;background:#fbfcfe;color:inherit}
+:focus-visible{outline:3px solid #8b6fd0;outline-offset:1px}
+textarea{min-height:230px;resize:vertical}
+button{background:linear-gradient(120deg,#0f766e,#5b3f99);color:#fff;border:0;cursor:pointer;margin-top:10px;font-weight:700}
+button.alt{background:#fff;color:#0f766e;border:2px solid #0f766e}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1;min-width:150px}
+small{color:#5b6574}
+audio{width:100%;margin-top:12px}
+#status{font-weight:600;white-space:pre-wrap;text-align:center}
+a#download{display:block;text-align:center;margin-top:10px;padding:12px;border-radius:11px;background:#b4530a;color:#fff;font-weight:700;text-decoration:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><h1>🎙️ বাংলা কণ্ঠ</h1><p>আপনার লেখা, শোনার মতো করে</p></header>
+
+<section>
+<label for="key">Gemini API Key</label>
+<input id="key" type="password" autocomplete="off" placeholder="এখানে আপনার key পেস্ট করুন">
+<small>Key এই ব্রাউজারেই জমা থাকে এবং শুধু Google-এর কাছে পাঠানো হয়। Key বসানো অবস্থায় অন্য কাউকে এই কম্পিউটার বা ব্রাউজার ব্যবহার করতে দেবেন না।</small>
+</section>
+
+<section>
+<label for="text">আপনার লেখা</label>
+<textarea id="text" placeholder="এখানে বাংলা লেখা দিন..."></textarea>
+<small id="count">০ অক্ষর</small>
+<div class="row">
+<div><label for="tone">টোন</label><select id="tone">
+<option value="">সাধারণ</option>
+<option value="expressive storytelling, warm, with natural dramatic pauses">গল্প</option>
+<option value="Bangla poetry recitation, slow, rhythmic, deeply emotional">কবিতা</option>
+<option value="literary novel narration, calm, measured, immersive">উপন্যাস</option>
+<option value="formal news reading, clear, confident, neutral">সংবাদ</option>
+</select></div>
+<div><label for="dialect">ভাষারূপ</label><select id="dialect">
+<option value="">প্রমিত বাংলা</option>
+<option value="spoken in the Barishal regional accent of Bangladesh">বরিশাল (পরীক্ষামূলক)</option>
+</select></div>
+<div><label for="speed">পড়ার গতি</label><select id="speed">
+<option value="speaking very slowly">খুব ধীরে</option>
+<option value="speaking slowly">ধীরে</option>
+<option value="" selected>স্বাভাবিক</option>
+<option value="speaking quickly">দ্রুত</option>
+</select></div>
+<div><label for="model">মান</label><select id="model">
+<option value="gemini-3.8-flash-tts">ভালো মান (Flash)</option>
+<option value="gemini-3.8-flash-lite-tts">হালকা (Flash-Lite)</option>
+</select></div>
+</div>
+</section>
+
+<section>
+<label for="voice">মূল কণ্ঠ (বর্ণনাকারী)</label>
+<select id="voice"></select>
+<label><input type="checkbox" id="multi" style="width:auto"> আলাদা চরিত্রের আলাদা কণ্ঠ</label>
+<small>লেখার ধরন: প্রতি লাইনের শুরুতে চরিত্রের নাম ও কোলন, যেমন<br>রহিম: তুমি কোথায় যাচ্ছ?<br>করিম: বাজারে যাচ্ছি।<br>নাম ছাড়া লাইন বর্ণনাকারী পড়বে।</small>
+<div id="characters"></div>
+</section>
+
+<section>
+<button id="preview" class="alt">আগে একটু শুনে দেখি</button>
+<button id="make">পুরো অডিও তৈরি করো</button>
+<p id="status" role="status"></p>
+<audio id="player" controls hidden></audio>
+<a id="download" hidden>⬇ অডিও ডাউনলোড করুন</a>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const FEMALE = "Kore Aoede Leda Zephyr Sulafat Vindemiatrix Achernar Despina Erinome Callirrhoe Autonoe Laomedeia Gacrux Pulcherrima".split(" ");
+const MALE = "Charon Puck Orus Fenrir Iapetus Algieba Achird Schedar Umbriel Enceladus Algenib Rasalgethi Alnilam Zubenelgenubi Sadachbia Sadaltager".split(" ");
+const bn = n => Number(n).toLocaleString("bn-BD");
+const RATE = 24000, CHUNK = 1200;
+const cache = new Map();   // তৈরি হওয়া অংশ মনে রাখে, যাতে আবার চেষ্টা করলে নতুন করে খরচ না হয়
+let url = null;
+
+function fillVoices(sel, chosen) {
+  [["মেয়ে", FEMALE], ["ছেলে", MALE]].forEach(([label, list]) => {
+    const g = document.createElement("optgroup"); g.label = label + " কণ্ঠ";
+    list.forEach((v, i) => g.append(new Option(label + " " + bn(i + 1) + " (" + v + ")", v)));
+    sel.append(g);
+  });
+  sel.value = chosen;
+}
+
+// "নাম: কথা" — নাম সর্বোচ্চ ৩ শব্দ
+function parseLine(line) {
+  const m = line.match(/^\s*([^:：।?!,]{1,25})\s*[:：]\s*(.+)$/);
+  if (m && m[1].trim().split(/\s+/).length <= 3) return { who: m[1].trim(), text: m[2].trim() };
+  return { who: "", text: line.trim() };
+}
+
+function splitLong(text, max) {
+  const parts = text.match(/[^।?!.\n]+[।?!.]*["”’']*\s*|[।?!.\n]+/g) || [];
+  const out = []; let cur = "";
+  for (let s of parts) {
+    if (cur && cur.length + s.length > max) { out.push(cur); cur = ""; }
+    while (s.length > max) {
+      let cut = s.lastIndexOf(" ", max); if (cut < 1) cut = max;
+      out.push(s.slice(0, cut)); s = s.slice(cut);
+    }
+    cur += s;
+  }
+  out.push(cur);
+  return out.map(x => x.trim()).filter(x => /[\p{L}\p{N}]/u.test(x));
+}
+
+function segments(text, multi) {
+  if (!multi) return splitLong(text, CHUNK).map(t => ({ who: "", text: t }));
+  const merged = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    const p = parseLine(line), last = merged[merged.length - 1];
+    if (last && last.who === p.who) last.text += "\n" + p.text; else merged.push(p);
+  }
+  return merged.flatMap(s => splitLong(s.text, CHUNK).map(t => ({ who: s.who, text: t })));
+}
+
+function updateCharacters() {
+  const box = $("characters");
+  const old = {};
+  box.querySelectorAll("select").forEach(s => old[s.dataset.who] = s.value);
+  box.textContent = "";
+  if (!$("multi").checked) return;
+  const names = [...new Set($("text").value.split("\n").map(l => parseLine(l).who).filter(Boolean))];
+  names.forEach((name, i) => {
+    const l = document.createElement("label"); l.textContent = name + " এর কণ্ঠ";
+    const s = document.createElement("select"); s.dataset.who = name;
+    fillVoices(s, old[name] || (i % 2 ? FEMALE[(i >> 1) + 1] || FEMALE[0] : MALE[(i >> 1) + 1] || MALE[0]));
+    box.append(l, s);
+  });
+}
+
+function pcmFromBase64(b64) {
+  const bin = atob(b64), a = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  if (bin.slice(0, 4) !== "RIFF") return a;
+  const view = new DataView(a.buffer);
+  for (let p = 12; p + 8 <= a.length; ) {
+    const size = view.getUint32(p + 4, true);
+    if (bin.slice(p, p + 4) === "data") return a.slice(p + 8, p + 8 + size);
+    p += 8 + size + (size % 2);
+  }
+  throw new Error("অডিও ফাইল পড়া যায়নি।");
+}
+
+function wav(chunks) {
+  const len = chunks.reduce((n, c) => n + c.length, 0);
+  const h = new DataView(new ArrayBuffer(44));
+  const str = (o, s) => [...s].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); h.setUint32(4, 36 + len, true); str(8, "WAVEfmt ");
+  h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, RATE, true); h.setUint32(28, RATE * 2, true);
+  h.setUint16(32, 2, true); h.setUint16(34, 16, true); str(36, "data"); h.setUint32(40, len, true);
+  return new Blob([h, ...chunks], { type: "audio/wav" });
+}
+
+// MP3 বানানোর লাইব্রেরি না পেলে WAV দেওয়া হয়
+function mp3(chunks) {
+  const enc = new lamejs.Mp3Encoder(1, RATE, 96), out = [];
+  for (const c of chunks) {
+    const pcm = new Int16Array(c.slice().buffer, 0, c.length >> 1);
+    for (let i = 0; i < pcm.length; i += 1152) {
+      const b = enc.encodeBuffer(pcm.subarray(i, i + 1152));
+      if (b.length) out.push(new Uint8Array(b));
+    }
+  }
+  out.push(new Uint8Array(enc.flush()));
+  return new Blob(out, { type: "audio/mpeg" });
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function speak(key, model, text, voice, style, label) {
+  const id = JSON.stringify([model, text, voice, style]);
+  if (cache.has(id)) return cache.get(id);
+  const part = { text };
+  if (style) part.speech_metadata = { style };
+  for (let attempt = 1; ; attempt++) {
+    $("status").textContent = label;
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [part] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          responseFormat: { audio: { mimeType: "AUDIO_L16", sampleRate: RATE } },
+          speechConfig: { voiceConfig: { voice } }
+        }
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      const b64 = data.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!b64) throw new Error("Google কোনো অডিও পাঠায়নি। লেখাটা একটু বদলে আবার চেষ্টা করুন।");
+      const pcm = pcmFromBase64(b64);
+      cache.set(id, pcm);
+      return pcm;
+    }
+    if ((res.status === 429 || res.status >= 500) && attempt < 4) {
+      $("status").textContent = label + "\nGoogle একটু অপেক্ষা করতে বলছে। ৩০ সেকেন্ড পর আবার চেষ্টা হবে...";
+      await sleep(30000);
+      continue;
+    }
+    const why = res.status === 429 ? "ফ্রি ব্যবহারের সীমা শেষ হয়েছে। পরে আবার চেষ্টা করুন।" : "সমস্যা হয়েছে (কোড " + res.status + ")।";
+    throw new Error(why + "\n" + (data.error?.message || ""));
+  }
+}
+
+async function run(isPreview) {
+  const key = $("key").value.trim();
+  let text = $("text").value.trim();
+  if (!key) return $("status").textContent = "আগে API Key দিন।";
+  if (!text) return $("status").textContent = "আগে কিছু লেখা দিন।";
+  let list = segments(text, $("multi").checked);
+  if (isPreview && list.length) list = [{ who: list[0].who, text: splitLong(list[0].text, 200)[0] }];
+  if (!list.length) return $("status").textContent = "পড়ার মতো কোনো লেখা পাওয়া যায়নি।";
+
+  const voices = {};
+  $("characters").querySelectorAll("select").forEach(s => voices[s.dataset.who] = s.value);
+  const style = [$("tone").value, $("dialect").value, $("speed").value].filter(Boolean).join(", ");
+
+  $("make").disabled = $("preview").disabled = true;
+  $("player").hidden = $("download").hidden = true;
+  try {
+    const audio = [];
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      audio.push(await speak(key, $("model").value, s.text, voices[s.who] || $("voice").value, style,
+        "তৈরি হচ্ছে: " + bn(i + 1) + " / " + bn(list.length)));
+      if (i < list.length - 1) audio.push(new Uint8Array(RATE * 2 * 0.35 & ~1)); // অল্প বিরতি
+    }
+    if (url) URL.revokeObjectURL(url);
+    let file;
+    try { file = mp3(audio); } catch (e) { file = wav(audio); }
+    const ext = file.type === "audio/mpeg" ? "mp3" : "wav";
+    url = URL.createObjectURL(file);
+    $("player").src = url; $("player").hidden = false;
+    if (!isPreview) {
+      $("download").href = url;
+      $("download").download = "bangla-audio-" + Date.now() + "." + ext;
+      $("download").textContent = "⬇ অডিও ডাউনলোড করুন (" + ext.toUpperCase() + ")";
+      $("download").hidden = false;
+    }
+    $("status").textContent = isPreview ? "নমুনা তৈরি। শুনে দেখুন।" : "অডিও তৈরি হয়ে গেছে।";
+  } catch (e) {
+    $("status").textContent = (e instanceof TypeError ? "ইন্টারনেট সংযোগ দেখুন। " : "") + e.message +
+      "\nপেজ বন্ধ না করে আবার বোতাম চাপলে আগে তৈরি হওয়া অংশ থেকে শুরু হবে।";
+  } finally {
+    $("make").disabled = $("preview").disabled = false;
+  }
+}
+
+fillVoices($("voice"), "Kore");
+try { $("key").value = localStorage.getItem("gkey") || ""; } catch (e) {}
+$("key").addEventListener("change", () => { try { localStorage.setItem("gkey", $("key").value.trim()); } catch (e) {} });
+$("text").addEventListener("input", () => { $("count").textContent = bn($("text").value.length) + " অক্ষর"; updateCharacters(); });
+$("multi").addEventListener("change", updateCharacters);
+$("preview").addEventListener("click", () => run(true));
+$("make").addEventListener("click", () => run(false));
+</script>
+</body>
+</html>
