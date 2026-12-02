@@ -107,6 +107,8 @@ body.dark{background:#121022}
 <label for="voice">মূল কণ্ঠ (বর্ণনাকারী)</label>
 <select id="voice"></select>
 <button id="sample" type="button" class="alt">🔊 এই কণ্ঠের নমুনা শুনুন</button>
+<small id="samplestatus" role="status" style="display:block;white-space:pre-wrap"></small>
+<audio id="sampleplayer" controls hidden></audio>
 <label><input type="checkbox" id="multi" style="width:auto"> আলাদা চরিত্রের আলাদা কণ্ঠ</label>
 <small>লেখার ধরন: প্রতি লাইনের শুরুতে চরিত্রের নাম ও কোলন, যেমন<br>রহিম: তুমি কোথায় যাচ্ছ?<br>করিম: বাজারে যাচ্ছি।<br>নাম ছাড়া লাইন বর্ণনাকারী পড়বে।</small>
 <div id="characters"></div>
@@ -139,7 +141,7 @@ const MALE = "Charon Puck Orus Fenrir Iapetus Algieba Achird Schedar Umbriel Enc
 const bn = n => Number(n).toLocaleString("bn-BD");
 const RATE = 24000, CHUNK = 1200;
 const cache = new Map();   // তৈরি হওয়া অংশ মনে রাখে, যাতে আবার চেষ্টা করলে নতুন করে খরচ না হয়
-let url = null;
+let url = null, sampleUrl = null;
 let stopper = null;   // থামানোর জন্য
 
 function fillVoices(sel, chosen) {
@@ -418,6 +420,7 @@ async function run(isPreview, sample) {
   const key = $("key").value.trim();
   let text = sample || $("text").value.trim();
   if (!key) $("keybox").open = true;
+  if (!key && sample) $("samplestatus").textContent = "আগে উপরে API Key দিন।";
   if (!key) return $("status").textContent = "আগে API Key দিন।";
   if (!text) return $("status").textContent = "আগে কিছু লেখা দিন।";
   let list = segments(text, !sample && $("multi").checked);
@@ -432,7 +435,8 @@ async function run(isPreview, sample) {
 
   $("make").disabled = $("preview").disabled = $("sample").disabled = true;
   stopper = new AbortController(); $("stop").hidden = false;
-  $("player").hidden = $("download").hidden = true;
+  if (sample) { $("sampleplayer").hidden = true; $("samplestatus").textContent = "নমুনা তৈরি হচ্ছে..."; }
+  else $("player").hidden = $("download").hidden = true;
   $("bar").max = list.length; $("bar").value = 0; $("bar").hidden = false;
   try {
     if (auto && !sample) list = await moodSegments(key, list, stopper.signal);
@@ -447,7 +451,17 @@ async function run(isPreview, sample) {
       if (i < list.length - 1) audio.push(new Uint8Array(RATE * 2 * 0.35 & ~1)); // অল্প বিরতি
     }
     if (url) URL.revokeObjectURL(url);
-    const mixed = sample ? audio : await addMusic(audio);
+    if (sample) {
+      if (sampleUrl) URL.revokeObjectURL(sampleUrl);
+      let clip;
+      try { clip = mp3(audio); } catch (e) { clip = wav(audio); }
+      sampleUrl = URL.createObjectURL(clip);
+      $("sampleplayer").src = sampleUrl; $("sampleplayer").hidden = false;
+      $("sampleplayer").play().catch(() => {});
+      $("status").textContent = $("samplestatus").textContent = "নমুনা তৈরি। শুনে দেখুন।";
+      return;
+    }
+    const mixed = await addMusic(audio);
     stopper.signal.throwIfAborted();
     let file;
     try { file = mp3(mixed); } catch (e) { file = wav(mixed); }
@@ -469,6 +483,7 @@ async function run(isPreview, sample) {
   } finally {
     $("make").disabled = $("preview").disabled = $("sample").disabled = false;
     $("stop").hidden = true;
+    if (sample && $("sampleplayer").hidden) $("samplestatus").textContent = $("status").textContent;
   }
 }
 
@@ -511,6 +526,9 @@ $("forget").addEventListener("click", () => {
   $("key").value = ""; save("gkey", ""); keyState();
 });
 
+$("voice").addEventListener("change", () => {
+  $("sampleplayer").pause(); $("sampleplayer").hidden = true; $("samplestatus").textContent = "";
+});
 $("stop").addEventListener("click", () => stopper && stopper.abort());
 $("sample").addEventListener("click", () => run(true, "আসসালামু আলাইকুম। আমার কণ্ঠ এরকম শোনায়।"));
 $("nomusic").addEventListener("click", () => { $("music").value = ""; });
