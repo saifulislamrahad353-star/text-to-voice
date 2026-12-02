@@ -66,7 +66,18 @@ body.dark{background:#121022}
 <label for="text">আপনার লেখা</label>
 <textarea id="text" placeholder="এখানে বাংলা লেখা দিন..."></textarea>
 <small id="count">০ অক্ষর</small> <small>· লেখা এই ব্রাউজারে নিজে থেকে সেভ হয়</small>
+<div class="row"><div><button type="button" class="alt" data-pause="<short pause>">⏸ ছোট বিরতি</button></div><div><button type="button" class="alt" data-pause="<long pause>">⏸ লম্বা বিরতি</button></div></div>
+<details><summary>📖 উচ্চারণ অভিধান</summary>
+<label for="dict">প্রতি লাইনে একটি: লেখার শব্দ = যেভাবে পড়বে</label>
+<textarea id="dict" style="min-height:90px" placeholder="ড. = ডক্টর"></textarea></details>
 <div class="row">
+<div><label for="emotion">আবেগ</label><select id="emotion">
+<option value="">স্বাভাবিক</option>
+<option value="joyful and cheerful">আনন্দ</option>
+<option value="sad and sorrowful">দুঃখ</option>
+<option value="angry">রাগ</option>
+<option value="whispers">ফিসফিস</option>
+</select></div>
 <div><label for="tone">টোন</label><select id="tone">
 <option value="">সাধারণ</option>
 <option value="expressive storytelling, warm, with natural dramatic pauses">গল্প</option>
@@ -94,19 +105,28 @@ body.dark{background:#121022}
 <section>
 <label for="voice">মূল কণ্ঠ (বর্ণনাকারী)</label>
 <select id="voice"></select>
+<button id="sample" type="button" class="alt">🔊 এই কণ্ঠের নমুনা শুনুন</button>
 <label><input type="checkbox" id="multi" style="width:auto"> আলাদা চরিত্রের আলাদা কণ্ঠ</label>
 <small>লেখার ধরন: প্রতি লাইনের শুরুতে চরিত্রের নাম ও কোলন, যেমন<br>রহিম: তুমি কোথায় যাচ্ছ?<br>করিম: বাজারে যাচ্ছি।<br>নাম ছাড়া লাইন বর্ণনাকারী পড়বে।</small>
 <div id="characters"></div>
 </section>
 
 <section>
+<details><summary>🎵 পেছনে হালকা সুর</summary>
+<label for="music">আপনার মিউজিক ফাইল (যেটি ব্যবহারের অনুমতি আছে)</label>
+<input id="music" type="file" accept="audio/*">
+<label for="volume">সুরের আওয়াজ</label>
+<input id="volume" type="range" min="0.03" max="0.5" step="0.01" value="0.12">
+<button id="nomusic" type="button" class="alt">সুর বাদ দিন</button></details>
 <button id="preview" class="alt">আগে একটু শুনে দেখি</button>
 <button id="make">পুরো অডিও তৈরি করো</button>
+<button id="stop" type="button" class="alt" hidden>⏹ থামান</button>
 <progress id="bar" max="1" value="0" aria-label="অগ্রগতি" hidden></progress>
 <p id="status" role="status"></p>
 <audio id="player" controls hidden></audio>
 <a id="download" hidden>⬇ অডিও ডাউনলোড করুন</a>
 </section>
+<section><h2 style="margin:0;font-size:1.2rem">🗂 আগের অডিও (শেষ ১০টি)</h2><div id="history"></div></section>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js"></script>
@@ -118,6 +138,7 @@ const bn = n => Number(n).toLocaleString("bn-BD");
 const RATE = 24000, CHUNK = 1200;
 const cache = new Map();   // তৈরি হওয়া অংশ মনে রাখে, যাতে আবার চেষ্টা করলে নতুন করে খরচ না হয়
 let url = null;
+let stopper = null;   // থামানোর জন্য
 
 function fillVoices(sel, chosen) {
   [["মেয়ে", FEMALE], ["ছেলে", MALE]].forEach(([label, list]) => {
@@ -214,9 +235,89 @@ function mp3(chunks) {
   return new Blob(out, { type: "audio/mpeg" });
 }
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const sleep = (ms, signal) => new Promise((ok, no) => {
+  const t = setTimeout(ok, ms);
+  signal.addEventListener("abort", () => { clearTimeout(t); no(new DOMException("stop", "AbortError")); }, { once: true });
+});
 
-async function speak(key, model, text, voice, style, label) {
+function pronounce(text) {
+  for (const line of $("dict").value.split("\n")) {
+    const i = line.indexOf("=");
+    const from = line.slice(0, i).trim(), to = line.slice(i + 1).trim();
+    if (i > 0 && from && to) text = text.split(from).join(to);
+  }
+  return text;
+}
+
+async function addMusic(chunks) {
+  const file = $("music").files[0];
+  if (!file) return chunks;
+  let music;
+  try { music = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await file.arrayBuffer()); }
+  catch (e) { throw new Error("মিউজিক ফাইলটি পড়া যায়নি। অন্য ফাইল দিন বা সুর বাদ দিন।"); }
+  const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+  const voice = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+  const channels = [...Array(music.numberOfChannels).keys()].map(c => music.getChannelData(c));
+  const level = Number($("volume").value), fade = RATE * 2;
+  for (let i = 0; i < voice.length; i++) {
+    let m = 0;
+    for (const c of channels) m += c[i % music.length];
+    const gain = level * Math.min(1, (voice.length - i) / fade);
+    voice[i] = Math.max(-32768, Math.min(32767, voice[i] + m / channels.length * gain * 32767));
+  }
+  return [new Uint8Array(voice.buffer)];
+}
+
+// আগের অডিও ব্রাউজারের IndexedDB-তে থাকে
+function db(mode, action) {
+  return new Promise((ok, no) => {
+    const open = indexedDB.open("bangla-voice", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("audio", { keyPath: "id" });
+    open.onerror = () => no(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("audio", mode), req = action(tx.objectStore("audio"));
+      tx.oncomplete = () => { open.result.close(); ok(req.result); };
+      tx.onerror = tx.onabort = () => { open.result.close(); no(tx.error); };
+    };
+  });
+}
+
+let historyUrls = [];
+async function showHistory() {
+  let items;
+  try { items = (await db("readonly", s => s.getAll())).reverse(); }
+  catch (e) { $("history").textContent = "এই ব্রাউজারে তালিকা রাখা যাচ্ছে না।"; return; }
+  historyUrls.forEach(u => URL.revokeObjectURL(u)); historyUrls = [];
+  $("history").textContent = items.length ? "" : "এখনো কোনো অডিও নেই।";
+  const el = (tag, props) => Object.assign(document.createElement(tag), props);
+  for (const item of items) {
+    const u = URL.createObjectURL(item.blob); historyUrls.push(u);
+    const box = el("div", {});
+    box.append(
+      el("label", { textContent: item.name }),
+      el("audio", { controls: true, src: u }),
+      el("a", { href: u, download: item.name.replace(/[\\/:*?"<>|]/g, "").trim() + "." + item.ext, textContent: "⬇ ডাউনলোড" }),
+      el("button", { type: "button", className: "alt", textContent: "✏️ নাম বদলান", onclick: async () => {
+        const name = (prompt("নতুন নাম", item.name) || "").trim();
+        if (name) { await db("readwrite", s => s.put({ ...item, name })); showHistory(); }
+      } }),
+      el("button", { type: "button", className: "alt", textContent: "🗑 মুছুন", onclick: async () => {
+        if (confirm("এই অডিও মুছবেন?")) { await db("readwrite", s => s.delete(item.id)); showHistory(); }
+      } }));
+    $("history").append(box);
+  }
+}
+
+async function remember(blob, ext, text) {
+  try {
+    await db("readwrite", s => s.put({ id: Date.now(), name: text.replace(/<[^>]*>/g, "").trim().slice(0, 30), ext, blob }));
+    const keys = await db("readonly", s => s.getAllKeys());
+    for (const k of keys.slice(0, -10)) await db("readwrite", s => s.delete(k));
+    await showHistory();
+  } catch (e) {}
+}
+
+async function speak(key, model, text, voice, style, label, signal) {
   const id = JSON.stringify([model, text, voice, style]);
   if (cache.has(id)) return cache.get(id);
   const part = { text };
@@ -225,6 +326,7 @@ async function speak(key, model, text, voice, style, label) {
     $("status").textContent = label;
     const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
       method: "POST",
+      signal,
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [part] }],
@@ -236,6 +338,7 @@ async function speak(key, model, text, voice, style, label) {
       })
     });
     const data = await res.json().catch(() => ({}));
+    signal.throwIfAborted();
     if (res.ok) {
       const b64 = data.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (!b64) throw new Error("Google কোনো অডিও পাঠায়নি। লেখাটা একটু বদলে আবার চেষ্টা করুন।");
@@ -245,7 +348,7 @@ async function speak(key, model, text, voice, style, label) {
     }
     if ((res.status === 429 || res.status >= 500) && attempt < 4) {
       $("status").textContent = label + "\nGoogle একটু অপেক্ষা করতে বলছে। ৩০ সেকেন্ড পর আবার চেষ্টা হবে...";
-      await sleep(30000);
+      await sleep(30000, signal);
       continue;
     }
     const why = res.status === 429 ? "ফ্রি ব্যবহারের সীমা শেষ হয়েছে। পরে আবার চেষ্টা করুন।" : "সমস্যা হয়েছে (কোড " + res.status + ")।";
@@ -253,35 +356,38 @@ async function speak(key, model, text, voice, style, label) {
   }
 }
 
-async function run(isPreview) {
+async function run(isPreview, sample) {
   const key = $("key").value.trim();
-  let text = $("text").value.trim();
+  let text = sample || $("text").value.trim();
   if (!key) $("keybox").open = true;
   if (!key) return $("status").textContent = "আগে API Key দিন।";
   if (!text) return $("status").textContent = "আগে কিছু লেখা দিন।";
-  let list = segments(text, $("multi").checked);
+  let list = segments(text, !sample && $("multi").checked);
   if (isPreview && list.length) list = [{ who: list[0].who, text: splitLong(list[0].text, 200)[0] }];
   if (!list.length) return $("status").textContent = "পড়ার মতো কোনো লেখা পাওয়া যায়নি।";
 
   const voices = {};
   $("characters").querySelectorAll("select").forEach(s => voices[s.dataset.who] = s.value);
-  const style = [$("tone").value, $("dialect").value, $("speed").value].filter(Boolean).join(", ");
+  const style = [$("emotion").value, $("tone").value, $("dialect").value, $("speed").value].filter(Boolean).join(", ");
 
-  $("make").disabled = $("preview").disabled = true;
+  $("make").disabled = $("preview").disabled = $("sample").disabled = true;
+  stopper = new AbortController(); $("stop").hidden = false;
   $("player").hidden = $("download").hidden = true;
   $("bar").max = list.length; $("bar").value = 0; $("bar").hidden = false;
   try {
     const audio = [];
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
-      audio.push(await speak(key, $("model").value, s.text, voices[s.who] || $("voice").value, style,
-        "তৈরি হচ্ছে: " + bn(i + 1) + " / " + bn(list.length)));
+      audio.push(await speak(key, $("model").value, pronounce(s.text), (!sample && voices[s.who]) || $("voice").value, style,
+        "তৈরি হচ্ছে: " + bn(i + 1) + " / " + bn(list.length), stopper.signal));
       $("bar").value = i + 1;
       if (i < list.length - 1) audio.push(new Uint8Array(RATE * 2 * 0.35 & ~1)); // অল্প বিরতি
     }
     if (url) URL.revokeObjectURL(url);
+    const mixed = sample ? audio : await addMusic(audio);
+    stopper.signal.throwIfAborted();
     let file;
-    try { file = mp3(audio); } catch (e) { file = wav(audio); }
+    try { file = mp3(mixed); } catch (e) { file = wav(mixed); }
     const ext = file.type === "audio/mpeg" ? "mp3" : "wav";
     url = URL.createObjectURL(file);
     $("player").src = url; $("player").hidden = false;
@@ -290,13 +396,16 @@ async function run(isPreview) {
       $("download").download = "bangla-audio-" + Date.now() + "." + ext;
       $("download").textContent = "⬇ অডিও ডাউনলোড করুন (" + ext.toUpperCase() + ")";
       $("download").hidden = false;
+      await remember(file, ext, text);
     }
     $("status").textContent = isPreview ? "নমুনা তৈরি। শুনে দেখুন।" : "অডিও তৈরি হয়ে গেছে।";
   } catch (e) {
-    $("status").textContent = (e instanceof TypeError ? "ইন্টারনেট সংযোগ দেখুন। " : "") + e.message +
+    if (e.name === "AbortError") $("status").textContent = "থামানো হয়েছে। আবার চাপলে (পেজ বন্ধ না করলে) তৈরি হওয়া অংশ থেকে শুরু হবে।";
+    else $("status").textContent = (e instanceof TypeError ? "ইন্টারনেট সংযোগ দেখুন। " : "") + e.message +
       "\nপেজ বন্ধ না করে আবার বোতাম চাপলে আগে তৈরি হওয়া অংশ থেকে শুরু হবে।";
   } finally {
-    $("make").disabled = $("preview").disabled = false;
+    $("make").disabled = $("preview").disabled = $("sample").disabled = false;
+    $("stop").hidden = true;
   }
 }
 
@@ -338,6 +447,22 @@ $("forget").addEventListener("click", () => {
   if (!confirm("Key মুছে ফেলবেন?")) return;
   $("key").value = ""; save("gkey", ""); keyState();
 });
+
+$("stop").addEventListener("click", () => stopper && stopper.abort());
+$("sample").addEventListener("click", () => run(true, "আসসালামু আলাইকুম। আমার কণ্ঠ এরকম শোনায়।"));
+$("nomusic").addEventListener("click", () => { $("music").value = ""; });
+document.querySelectorAll("[data-pause]").forEach(b => b.addEventListener("click", () => {
+  const t = $("text");
+  t.setRangeText(" " + b.dataset.pause + " ", t.selectionStart, t.selectionEnd, "end");
+  t.dispatchEvent(new Event("input")); t.focus();
+}));
+for (const id of ["tone", "emotion", "dialect", "speed", "model", "voice", "volume", "dict", "multi"]) {
+  const el = $(id), prop = el.type === "checkbox" ? "checked" : "value", old = load("pref-" + id);
+  if (old !== null) el[prop] = prop === "checked" ? old === "true" : old;
+  el.addEventListener("input", () => save("pref-" + id, el[prop]));
+}
+updateCharacters();
+showHistory();
 
 let installEvent = null;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvent = e; $("install").hidden = false; });
