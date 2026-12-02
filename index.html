@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>বাংলা কণ্ঠ</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#7c3aed">
 <style>
 *{box-sizing:border-box}
 body{font-family:"Hind Siliguri","Noto Sans Bengali","Nirmala UI",sans-serif;background:linear-gradient(160deg,#eef7f4,#f6f1fb) fixed;color:#1f2a37;margin:0;padding:16px;line-height:1.65}
@@ -24,22 +27,45 @@ audio{width:100%;margin-top:12px}
 #status{font-weight:600;white-space:pre-wrap;text-align:center}
 a#download{display:block;text-align:center;margin-top:10px;padding:12px;border-radius:11px;background:#b4530a;color:#fff;font-weight:700;text-decoration:none}
 [hidden]{display:none!important}
+body.dark{background:#10141c;color:#e6e9f0;color-scheme:dark}
+.dark section{background:#1a202c;box-shadow:none}
+.dark input,.dark select,.dark textarea{background:#11161f;border-color:#3a4356}
+.dark small{color:#a8b1c2}
+.dark button.alt{background:#1a202c;color:#6ee7d5;border-color:#6ee7d5}
+#theme{width:auto;background:#ffffff2e;margin-top:12px;padding:6px 14px}
+progress{width:100%;height:14px;accent-color:#0f9b8e;margin-top:12px}
+body{background:linear-gradient(150deg,#ffe3ec,#fff4d6 35%,#dcf7ef 68%,#e8e0ff) fixed}
+header{background:linear-gradient(120deg,#e11d74,#7c3aed 55%,#0284c7)}
+section{border-top:6px solid #e11d74}
+section:nth-of-type(2){border-top-color:#f59e0b}
+section:nth-of-type(3){border-top-color:#10b981}
+section:nth-of-type(4){border-top-color:#7c3aed}
+button{background:linear-gradient(120deg,#e11d74,#7c3aed)}
+button.alt{color:#7c3aed;border-color:#7c3aed}
+summary{cursor:pointer;font-weight:700}
+body.dark{background:#121022}
+.dark button.alt{color:#d8b4fe;border-color:#d8b4fe}
+#install{width:auto;background:#fff;color:#7c3aed;margin:12px 0 0 8px;padding:6px 14px}
 </style>
 </head>
 <body>
 <main>
-<header><h1>🎙️ বাংলা কণ্ঠ</h1><p>আপনার লেখা, শোনার মতো করে</p></header>
+<header><h1>🎙️ বাংলা কণ্ঠ</h1><p>আপনার লেখা, শোনার মতো করে</p><button id="theme" type="button"></button><button id="install" type="button" hidden>📲 ইনস্টল করুন</button></header>
 
 <section>
+<details id="keybox">
+<summary id="keystate"></summary>
 <label for="key">Gemini API Key</label>
 <input id="key" type="password" autocomplete="off" placeholder="এখানে আপনার key পেস্ট করুন">
-<small>Key এই ব্রাউজারেই জমা থাকে এবং শুধু Google-এর কাছে পাঠানো হয়। Key বসানো অবস্থায় অন্য কাউকে এই কম্পিউটার বা ব্রাউজার ব্যবহার করতে দেবেন না।</small>
+<div class="row"><div><button id="show" type="button" class="alt">Key দেখান</button></div><div><button id="forget" type="button" class="alt">Key মুছে ফেলুন</button></div></div>
+<small>Key এই ব্রাউজারেই জমা থাকে এবং শুধু Google-এর কাছে পাঠানো হয়। অন্যের ফোন বা কম্পিউটারে key বসালে কাজ শেষে মুছে ফেলুন।</small>
+</details>
 </section>
 
 <section>
 <label for="text">আপনার লেখা</label>
 <textarea id="text" placeholder="এখানে বাংলা লেখা দিন..."></textarea>
-<small id="count">০ অক্ষর</small>
+<small id="count">০ অক্ষর</small> <small>· লেখা এই ব্রাউজারে নিজে থেকে সেভ হয়</small>
 <div class="row">
 <div><label for="tone">টোন</label><select id="tone">
 <option value="">সাধারণ</option>
@@ -76,6 +102,7 @@ a#download{display:block;text-align:center;margin-top:10px;padding:12px;border-r
 <section>
 <button id="preview" class="alt">আগে একটু শুনে দেখি</button>
 <button id="make">পুরো অডিও তৈরি করো</button>
+<progress id="bar" max="1" value="0" aria-label="অগ্রগতি" hidden></progress>
 <p id="status" role="status"></p>
 <audio id="player" controls hidden></audio>
 <a id="download" hidden>⬇ অডিও ডাউনলোড করুন</a>
@@ -229,6 +256,7 @@ async function speak(key, model, text, voice, style, label) {
 async function run(isPreview) {
   const key = $("key").value.trim();
   let text = $("text").value.trim();
+  if (!key) $("keybox").open = true;
   if (!key) return $("status").textContent = "আগে API Key দিন।";
   if (!text) return $("status").textContent = "আগে কিছু লেখা দিন।";
   let list = segments(text, $("multi").checked);
@@ -241,12 +269,14 @@ async function run(isPreview) {
 
   $("make").disabled = $("preview").disabled = true;
   $("player").hidden = $("download").hidden = true;
+  $("bar").max = list.length; $("bar").value = 0; $("bar").hidden = false;
   try {
     const audio = [];
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
       audio.push(await speak(key, $("model").value, s.text, voices[s.who] || $("voice").value, style,
         "তৈরি হচ্ছে: " + bn(i + 1) + " / " + bn(list.length)));
+      $("bar").value = i + 1;
       if (i < list.length - 1) audio.push(new Uint8Array(RATE * 2 * 0.35 & ~1)); // অল্প বিরতি
     }
     if (url) URL.revokeObjectURL(url);
@@ -271,12 +301,52 @@ async function run(isPreview) {
 }
 
 fillVoices($("voice"), "Kore");
+const load = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+function setTheme(dark) {
+  document.body.classList.toggle("dark", dark);
+  $("theme").textContent = dark ? "☀️ লাইট মোড" : "🌙 ডার্ক মোড";
+}
+setTheme(load("dark") === "1");
+$("theme").addEventListener("click", () => {
+  const dark = !document.body.classList.contains("dark");
+  setTheme(dark); save("dark", dark ? "1" : "0");
+});
+$("text").value = load("draft") || "";
+$("count").textContent = bn($("text").value.length) + " অক্ষর";
+$("text").addEventListener("input", () => save("draft", $("text").value));
 try { $("key").value = localStorage.getItem("gkey") || ""; } catch (e) {}
 $("key").addEventListener("change", () => { try { localStorage.setItem("gkey", $("key").value.trim()); } catch (e) {} });
 $("text").addEventListener("input", () => { $("count").textContent = bn($("text").value.length) + " অক্ষর"; updateCharacters(); });
 $("multi").addEventListener("change", updateCharacters);
 $("preview").addEventListener("click", () => run(true));
 $("make").addEventListener("click", () => run(false));
+
+function keyState() {
+  const has = !!$("key").value.trim();
+  $("keystate").textContent = has ? "🔑 API Key বসানো আছে ✅ (বদলাতে চাপুন)" : "🔑 API Key বসান (এখানে চাপুন)";
+  return has;
+}
+$("keybox").open = !keyState();
+$("key").addEventListener("change", keyState);
+$("show").addEventListener("click", () => {
+  const hide = $("key").type === "text";
+  $("key").type = hide ? "password" : "text";
+  $("show").textContent = hide ? "Key দেখান" : "Key লুকান";
+});
+$("forget").addEventListener("click", () => {
+  if (!confirm("Key মুছে ফেলবেন?")) return;
+  $("key").value = ""; save("gkey", ""); keyState();
+});
+
+let installEvent = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvent = e; $("install").hidden = false; });
+$("install").addEventListener("click", async () => {
+  if (!installEvent) return;
+  installEvent.prompt(); await installEvent.userChoice;
+  installEvent = null; $("install").hidden = true;
+});
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");
 </script>
 </body>
 </html>
